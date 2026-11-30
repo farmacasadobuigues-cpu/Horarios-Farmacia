@@ -724,6 +724,29 @@ tr.past td { opacity: 0.6; }
     Object.keys(S.schedule).forEach(k => { if (k >= '2027-01-04') delete S.schedule[k]; });
     S.version = 22;
   }
+  if (S.version < 23) {
+    // La técnica nueva es Sandra: empieza el 2 de enero de 2027 y rota entre semana desde el 4 de enero.
+    // Sábados: a partir de marzo y solo de mañana.
+    const sa = S.staff.find(p => p.id === 's7');
+    if (sa) {
+      if (sa.name === 'TECNICO_01') sa.name = 'Sandra';
+      sa.since = '2027-01-02'; sa.satFrom = '2027-03-01'; sa.satOnly = 'M';
+      if (sa.vacDaysByYear) delete sa.vacDaysByYear[2027];
+    }
+    S.settings.minFrom = [{ from: '2027-01-04', M: 3, T: 3 }];
+    const trio = ['s5', 's6', 's7'];
+    const m0 = new Date(2027, 0, 4);
+    Object.keys(S.weekPlan || {}).sort().forEach(k => {
+      if (k < '2027-01-04') return;
+      const w = Math.round((parse(k) - m0) / (7 * 864e5));
+      const plan = S.weekPlan[k];
+      const sep = k >= '2027-09-06';
+      plan.s4 = sep ? 'M' : 'T';
+      trio.forEach((id, i) => { const odd = i === w % 3; plan[id] = sep ? (odd ? 'M' : 'T') : (odd ? 'T' : 'M'); });
+    });
+    Object.keys(S.schedule).forEach(k => { if (k >= '2027-01-04') delete S.schedule[k]; });
+    S.version = 23;
+  }
   }
   migrate();
   function save() {
@@ -830,7 +853,7 @@ tr.past td { opacity: 0.6; }
     for (let w = 0; w <= steps; w++) {
       // Un sábado festivo cuenta en la rotación igual: a quienes les tocaba, libran ese día.
       const satD = addDays(SAT_ANCHOR, w * 7 + 5), satK = ymd(satD);
-      const team = all.filter(p => startedBy(p, satK));
+      const team = all.filter(p => startedBy(p, satK) && (!p.satFrom || p.satFrom <= satK));
       // Quien se incorpora empieza con los mismos sábados que el que menos lleva.
       team.forEach(p => { if (count[p.id] === undefined) { const others = team.filter(x => count[x.id] !== undefined).map(x => count[x.id]); count[p.id] = others.length ? Math.min(...others) : 0; last[p.id] = w - 1; } });
       const n = Math.min(satMin(satD), team.length);
@@ -857,8 +880,16 @@ tr.past td { opacity: 0.6; }
     leads.sort((a, b) => prefT(a) - prefT(b));
     if (leads[0]) M.push(leads.shift());
     if (leads.length) { const iT = leads.findIndex(prefT); T.push(leads.splice(iT >= 0 ? iT : 0, 1)[0]); }
-    leads.concat(rest).sort((a, b) => prefT(a) - prefT(b)).forEach(p => {
-      if (prefT(p) ? T.length < per : M.length >= per) (T.length < per ? T : M).push(p); else (M.length < per ? M : T).push(p);
+    const others = leads.concat(rest).sort((a, b) => (b.satOnly === 'M') - (a.satOnly === 'M') || prefT(a) - prefT(b));
+    others.forEach(p => {
+      if (p.satOnly === 'M' && M.length < per) M.push(p);
+      else if (prefT(p) ? T.length < per : M.length >= per) (T.length < per ? T : M).push(p); else (M.length < per ? M : T).push(p);
+    });
+    // Si alguien que solo puede de mañana ha quedado en la tarde, se cambia por alguien de la mañana que no sea responsable.
+    T.forEach((p, i) => {
+      if (p.satOnly !== 'M') return;
+      const j = M.findIndex(x => !canLeadSat(x) && x.satOnly !== 'M');
+      if (j >= 0) { const x = M[j]; M[j] = p; T[i] = x; }
     });
     return { M, T };
   }
@@ -1484,8 +1515,10 @@ tr.past td { opacity: 0.6; }
         '<div class="mipeople">' + people.map(x => '<button class="mibtn" data-act="me-pick" data-id="' + x.id + '">' + avatar(x) + '<span>' + esc(x.name.split(' ')[0]) + '</span></button>').join('') + '</div></section>';
     }
     const realToday = new Date();
-    const early = beforeStart(realToday);
-    const today = early ? startDate() : realToday;
+    let early = beforeStart(realToday);
+    let today = early ? startDate() : realToday;
+    // Si la persona aún no se ha incorporado, su horario empieza el día de su alta.
+    if (p.since && ymd(today) < p.since) { today = parse(p.since); early = true; }
     // Asegura el cuadrante de las próximas semanas (se calcula igual para todos).
     for (let w = 0; w < 27; w++) { const m = addDays(mondayOf(today), w * 7); if (!weekHasData(m)) generateWeek(m); }
     const days = [];
