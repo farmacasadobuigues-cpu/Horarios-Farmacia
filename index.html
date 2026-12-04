@@ -758,6 +758,19 @@ tr.past td { opacity: 0.6; }
     Object.keys(S.schedule).forEach(k => { if (k >= '2027-01-04') delete S.schedule[k]; });
     S.version = 23;
   }
+  if (S.version < 24) {
+    // Semana del 4 al 10 de enero de 2027: Ramiro de vacaciones (días del año anterior, no cuentan en 2027).
+    // Lucía pasa a la mañana: 3 de mañana y 2 de tarde esa semana. Su sábado 9 lo hace Lucía y Ramiro hace el 16.
+    const wk = '2027-01-04';
+    S.weekPlan = S.weekPlan || {};
+    S.weekPlan[wk] = Object.assign({}, S.weekPlan[wk], { s2: 'X', s3: 'M' });
+    S.vacations = (S.vacations || []).filter(v => !(v.staffId === 's2' && v.from === wk));
+    S.vacations.push({ id: 'v-ramiro-2027-01', staffId: 's2', from: wk, to: '2027-01-10', prevYear: true });
+    S.settings.minFrom = [{ from: wk, M: 3, T: 2 }, { from: '2027-01-11', M: 3, T: 3 }];
+    S.satSwap = Object.assign({}, S.satSwap, { '2027-01-09': { s2: 's3' }, '2027-01-16': { s3: 's2' } });
+    Object.keys(S.schedule).forEach(k => { if (k >= wk && k <= '2027-01-17') delete S.schedule[k]; });
+    S.version = 24;
+  }
   }
   migrate();
   function save() {
@@ -822,7 +835,7 @@ tr.past td { opacity: 0.6; }
     const y0 = year + '-01-01', y1 = year + '-12-31';
     const yesterday = ymd(addDays(new Date(), -1));
     let taken = 0, planned = 0;
-    (S.vacations || []).filter(v => v.staffId === id).forEach(v => {
+    (S.vacations || []).filter(v => v.staffId === id && !v.prevYear).forEach(v => {
       const all = clipDays(v, y0, y1);
       const past = yesterday >= y0 ? clipDays(v, y0, yesterday < y1 ? yesterday : y1) : 0;
       taken += past; planned += all - past;
@@ -881,6 +894,12 @@ tr.past td { opacity: 0.6; }
       pickNow = chosen;
     }
     return pickNow;
+  }
+  // Cambios puntuales de sábado (p. ej. por vacaciones): { fecha: { quienSale: quienEntra } }.
+  function satSwapped(list, key) {
+    const sw = (S.satSwap || {})[key];
+    if (!sw) return list;
+    return list.map(p => sw[p.id] && byId(sw[p.id]) ? byId(sw[p.id]) : p);
   }
   // Sábado de día completo: reparte a los elegidos entre mañana y tarde, con un responsable en cada turno.
   function satSplit(list, monday) {
@@ -1042,7 +1061,7 @@ tr.past td { opacity: 0.6; }
       }
       if (!isOpenDay(d)) { delete S.schedule[key]; continue; }
       if (isSat(d)) {
-        const list = satRotation(monday);
+        const list = satSwapped(satRotation(monday), key);
         if (satFull(d)) {
           const sp = satSplit(list, monday);
           ['M', 'T'].forEach(sh => sp[sh].forEach(p => { hours[p.id] = (hours[p.id] || 0) + shHours(key, sh); }));
@@ -1054,7 +1073,7 @@ tr.past td { opacity: 0.6; }
         changed++;
         continue;
       }
-      const act = actAll.filter(p => startedBy(p, key));
+      const act = actAll.filter(p => startedBy(p, key) && effPref(p, monday) !== 'X');   // X: fuera esa semana
       const day = { M: [], T: [] };
       const used = new Set();
       SHIFTS.forEach(sh => {
@@ -1630,7 +1649,7 @@ tr.past td { opacity: 0.6; }
           '<span class="vt" style="width:' + pct(sm.taken) + '%"></span><span class="vp" style="width:' + pct(sm.planned) + '%"></span></div>' +
         '<div class="vnums"><span><i class="vt"></i>Disfrutados <strong>' + sm.taken + '</strong></span><span><i class="vp"></i>Con fecha <strong>' + sm.planned + '</strong></span><span><i class="vf"></i>Sin fecha <strong>' + Math.max(0, sm.free) + '</strong></span></div>' +
         (sm.free < 0 ? '<div class="issue warn">Se pasa ' + (-sm.free) + ' días de los ' + sm.total + '</div>' : '') +
-        '<div class="vlist">' + (periods.map(v => '<span class="vchip' + (v.to < todayKey() ? ' done' : '') + '"' + (v.approvedOverlap ? ' title="Aprobadas aunque coinciden con otra persona"' : '') + '>' + fmtRange(v) + ' · ' + clipDays(v, year + '-01-01', year + '-12-31') + ' d' + (v.approvedOverlap ? ' · solape aprobado' : '') +
+        '<div class="vlist">' + (periods.map(v => '<span class="vchip' + (v.to < todayKey() ? ' done' : '') + '"' + (v.approvedOverlap ? ' title="Aprobadas aunque coinciden con otra persona"' : '') + '>' + fmtRange(v) + ' · ' + clipDays(v, year + '-01-01', year + '-12-31') + (v.prevYear ? ' d · del año anterior, no cuentan' : ' d') + (v.approvedOverlap ? ' · solape aprobado' : '') +
           '<button class="iconbtn" data-act="vac-del" data-id="' + v.id + '" aria-label="Quitar estas vacaciones">×</button></span>').join('') || '<span class="muted">Sin vacaciones con fecha.</span>') + '</div>' +
       '</article>';
     }).join('');
