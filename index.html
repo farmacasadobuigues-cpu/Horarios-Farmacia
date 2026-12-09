@@ -311,6 +311,9 @@ table.year th.cm { color: var(--m); } table.year th.ct { color: var(--t); }
 .mtag { font-size: 0.76rem; font-weight: 700; padding: 1px 7px; border-radius: 4px; background: var(--surface-2); color: var(--muted); }
 .mtag.hol { background: var(--warn-soft); color: var(--warn); }
 .mtag.vac { background: var(--r-aux-soft); color: var(--r-aux); }
+.vacline { margin: 0 12px 10px; padding: 7px 12px; border-radius: 6px; background: var(--r-aux-soft); color: var(--r-aux); font-size: 0.88rem; font-weight: 600; }
+.yvac { color: var(--r-aux); font-size: 0.8rem; font-weight: 600; }
+.mivacteam { color: var(--r-aux); font-size: 0.82rem; font-weight: 600; margin-top: 2px; }
 .mtag.guard { background: var(--r-tit-soft); color: var(--r-tit); }
 @media (max-width: 760px) {
   .whead { display: none; }
@@ -828,6 +831,8 @@ tr.past td { opacity: 0.6; }
 
   // ---------- Vacaciones ----------
   const onVac = (id, key) => (S.vacations || []).some(v => v.staffId === id && v.from <= key && key <= v.to);
+  // Quién está de vacaciones ese día (para avisar al resto del equipo).
+  const vacNames = (key, except) => activeStaff().filter(p => p.id !== except && onVac(p.id, key)).map(p => esc(p.name.split(' ')[0]));
   const dayCount = (a, b) => Math.round((parse(b) - parse(a)) / 864e5) + 1;
   const clipDays = (v, a, b) => { const x = v.from > a ? v.from : a, y = v.to < b ? v.to : b; return x <= y ? dayCount(x, y) : 0; };
   const vacAllowance = () => (S.settings && S.settings.vacDays) || 30;
@@ -1226,7 +1231,8 @@ tr.past td { opacity: 0.6; }
           (d.getDay() === 6 && S.settings.sat ? '<br>Libran: ' + satRotation(monday).map(p => esc(p.name.split(' ')[0])).join(' y ') : '') : 'Cerrado') + '</div></article>';
         continue;
       }
-      html += '<article class="day' + (isToday ? ' today' : '') + '">' + head + gHtml;
+      const vn = vacNames(key);
+      html += '<article class="day' + (isToday ? ' today' : '') + '">' + head + gHtml + (vn.length ? '<div class="vacline">🌴 De vacaciones: ' + vn.join(', ') + '</div>' : '');
       dayShifts(key).forEach(sh => {
         const list = (S.schedule[key] && S.schedule[key][sh]) || [];
         const iss = shiftIssues(key, sh);
@@ -1396,7 +1402,7 @@ tr.past td { opacity: 0.6; }
       const notes = [];
       days.filter(d => holidayOf(d)).forEach(d => notes.push('<span class="mtag hol">Festivo ' + DAYS[d.getDay()].slice(0, 3) + ' ' + d.getDate() + '</span>'));
       const vacs = (S.vacations || []).filter(v => v.from <= ymd(days[6]) && v.to >= ymd(days[0]));
-      vacs.forEach(v => { const p = byId(v.staffId); if (p) notes.push('<span class="mtag vac">' + esc(p.name.split(' ')[0]) + ' de vacaciones</span>'); });
+      vacs.forEach(v => { const p = byId(v.staffId); if (p) notes.push('<span class="mtag vac">🌴 ' + esc(p.name.split(' ')[0]) + ' de vacaciones</span>'); });
       days.forEach(d => guardsOn(ymd(d)).forEach(g => notes.push('<span class="mtag guard">' + guardLabel(g) + ' ' + DAYS[d.getDay()].slice(0, 3) + ' ' + d.getDate() + '</span>')));
       let satHtml;
       if (holidayOf(satD)) satHtml = '<span class="mnote hol">Festivo</span>';
@@ -1472,7 +1478,8 @@ tr.past td { opacity: 0.6; }
       const isNow = ymd(m) === ymd(mondayOf(new Date()));
       return '<tr class="' + (isNow ? 'nowrow' : '') + '"><td class="mono">S' + pad(isoWeek(m)) + '</td>' +
         '<td class="nowrap">' + shortDate(m) + ' – ' + shortDate(addDays(m, 6)) +
-          [0, 1, 2, 3, 4, 5, 6].map(i => addDays(m, i)).filter(holidayOf).map(d => '<div class="hol">Festivo ' + DAYS[d.getDay()].slice(0, 3).toLowerCase() + ' ' + shortDate(d) + '</div>').join('') + '</td>' +
+          [0, 1, 2, 3, 4, 5, 6].map(i => addDays(m, i)).filter(holidayOf).map(d => '<div class="hol">Festivo ' + DAYS[d.getDay()].slice(0, 3).toLowerCase() + ' ' + shortDate(d) + '</div>').join('') +
+          activeStaff().filter(p => vacWeek(p.id)).map(p => '<div class="yvac">🌴 ' + esc(p.name.split(' ')[0]) + ' de vacaciones</div>').join('') + '</td>' +
         '<td class="cm"><div class="ypl">' + (M ? names(M) : '<span class="muted">—</span>') + '</div></td>' +
         '<td class="ct"><div class="ypl">' + (T ? names(T) : '<span class="muted">—</span>') + '</div></td>' +
         '<td><div class="ypl">' + (sat && sat.length ? names(sat) : (holidayOf(addDays(m, 5)) && S.settings.sat ? '<span class="hol">Festivo · libran</span> ' + names(satRotation(m)) : '<span class="muted">Cerrado</span>')) + '</div></td>' +
@@ -1565,7 +1572,7 @@ tr.past td { opacity: 0.6; }
     const list = days.map(({ d, key, info }) => '<li class="miday k-' + info.kind + (key === todayKey() ? ' now' : '') + '">' +
       '<div class="midate"><strong>' + DAYS[d.getDay()].slice(0, 3) + '</strong><span>' + d.getDate() + ' ' + MONTHS[d.getMonth()] + '</span></div>' +
       '<div class="miwhat"><div class="mishift">' + esc(info.text) + (info.range ? ' <span>' + info.range + '</span>' : '') + '</div>' +
-        guardTxt(info.guards) + '</div>' +
+        guardTxt(info.guards) + (info.kind !== 'fest' && info.kind !== 'off' && vacNames(key, p.id).length ? '<div class="mivacteam">🌴 De vacaciones: ' + vacNames(key, p.id).join(', ') + '</div>' : '') + '</div>' +
       '<div class="mimates">' + (info.mates ? matesHtml(info.mates) : '') + '</div></li>').join('');
     // próximos sábados
     const sats = [];
