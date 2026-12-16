@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "ortools": {
+      "commit": "6e89d9e8c84188050bd50c420e48b639be484bb9",
+      "computedHash": "56ed16abe7bc2c9b175e20a56dfad5cd37083c1e5a9165e1ffc101006f748396",
+      "skillPath": "skills/ortools/SKILL.md",
+      "source": "tondevrel/scientific-agent-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
