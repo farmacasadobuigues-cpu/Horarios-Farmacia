@@ -1353,7 +1353,7 @@ tr.past td { opacity: 0.6; }
 
   function renderEquipo() {
     const act = activeStaff().sort((a, b) => ROLES[a.role].order - ROLES[b.role].order || a.name.localeCompare(b.name));
-    const gone = S.staff.filter(p => !p.active);
+    const gone = S.staff.filter(p => !p.active && !p.guardOnly);
     const monday = mondayOf(new Date());
     const hoursWeek = id => {
       let h = 0;
@@ -1648,7 +1648,8 @@ tr.past td { opacity: 0.6; }
   // ---------- Render: guardias ----------
   function renderGuardias() {
     const year = ui.year;
-    const people = activeStaff().filter(p => p.role !== 'estudiante').sort((a, b) => ROLES[a.role].order - ROLES[b.role].order || a.name.localeCompare(b.name));
+    // En las guardias entran también quienes solo hacen guardias (p. ej. la titular).
+    const people = S.staff.filter(p => (p.active || p.guardOnly) && p.role !== 'estudiante').sort((a, b) => ROLES[a.role].order - ROLES[b.role].order || a.name.localeCompare(b.name));
     const list = (S.guards || []).filter(g => g.date.slice(0, 4) === String(year)).sort((a, b) => a.date.localeCompare(b.date));
     const rows = list.map(g => '<tr class="' + (g.date < todayKey() ? 'past' : '') + '"><td class="nowrap"><strong>' + DAYS[parse(g.date).getDay()].slice(0, 3) + ' ' + shortDate(parse(g.date)) + '</strong>' + (holidayOf(parse(g.date)) ? '<div class="hol">Festivo</div>' : '') + '</td>' +
       '<td class="nowrap">' + guardLabel(g) + '<div class="muted" style="font-size:.85rem">' + guardRange(g) + '</div></td>' +
