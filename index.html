@@ -799,6 +799,11 @@ tr.past td { opacity: 0.6; }
     Object.keys(S.schedule).forEach(k => { if (k >= '2026-12-21' && k <= '2027-01-03' && parse(k).getDay() !== 6) delete S.schedule[k]; });
     S.version = 26;
   }
+  if (S.version < 27) {
+    // Vacaciones: quien está fuera sale del cuadrante; si faltaba en la mañana, pasa alguien de la tarde (3 de mañana y 2 de tarde).
+    Object.keys(S.schedule).forEach(k => { if (k >= '2027-01-04' && parse(k).getDay() !== 6) delete S.schedule[k]; });
+    S.version = 27;
+  }
   }
   migrate();
   function save() {
@@ -906,7 +911,15 @@ tr.past td { opacity: 0.6; }
     if (satFull(d)) return S.settings.sat.full.perShift * 2;
     const t = S.settings.sat.season; return t && (t.months || []).includes(d.getMonth() + 1) ? t.min : S.settings.sat.min;
   };
-  const needOn = (key, sh) => keySat(key) ? (satFull(parse(key)) ? S.settings.sat.full.perShift : satMin(parse(key))) : needAt(sh, key);
+  // Entre semana, si por vacaciones no llega la gente para los dos turnos, la mañana se completa primero y la tarde queda con los que hay.
+  const needDay = (sh, key) => {
+    const n = needAt(sh, key);
+    if (sh !== 'T') return n;
+    const mon = mondayOf(parse(key));
+    const avail = activeStaff().filter(p => p.role !== 'estudiante' && startedBy(p, key) && !onVac(p.id, key) && !['X', 'V'].includes(effPref(p, mon))).length;
+    return Math.max(0, Math.min(n, avail - needAt('M', key)));
+  };
+  const needOn = (key, sh) => keySat(key) ? (satFull(parse(key)) ? S.settings.sat.full.perShift : satMin(parse(key))) : needDay(sh, key);
   const canLeadSat = p => isLead(p) || !!(p && p.senior);
   const satRange = () => hm(openMin()) + '–' + S.settings.sat.close;
 
@@ -1125,20 +1138,23 @@ tr.past td { opacity: 0.6; }
         changed++;
         continue;
       }
-      const act = actAll.filter(p => startedBy(p, key) && !['X', 'V'].includes(effPref(p, monday)));   // X: fuera esa semana; V: solo entre semana
+      const act = actAll.filter(p => startedBy(p, key) && !onVac(p.id, key) && !['X', 'V'].includes(effPref(p, monday)));   // X: fuera esa semana; V: solo entre semana
       const day = { M: [], T: [] };
       const used = new Set();
       SHIFTS.forEach(sh => {
         const score = p => {
           const pref = dayPref(p, monday, key);
-          return (pref === sh ? 0 : 2000) + (used.has(p.id) ? 10000 : 0) + (hours[p.id] || 0);
+          // Ramiro y Lucía (responsables) no cambian de turno para cubrir huecos: pasa otra persona.
+          // Quien pasa de turno para cubrir va por turnos según la semana, no siempre la misma persona.
+          const rot = pref !== sh && !isLead(p) ? ((weekIndex(monday) + S.staff.indexOf(p)) % S.staff.length) * 100 : 0;
+          return (pref === sh ? 0 : 2000) + (pref !== sh && isLead(p) ? 5000 : 0) + rot + (used.has(p.id) ? 10000 : 0) + (hours[p.id] || 0);
         };
         const pick = pool => pool.slice().sort((a, b) => score(a) - score(b) || ROLES[a.role].order - ROLES[b.role].order)[0];
         const list = [];
         // Un responsable por turno (farmacéutico o responsable designado); nadie dobla turno automáticamente.
-        const ph = pick(act.filter(p => isLead(p) && !used.has(p.id)));
+        const ph = pick(act.filter(p => isLead(p) && !used.has(p.id) && dayPref(p, monday, key) === sh));   // el responsable no cambia de turno
         if (ph) list.push(ph);
-        while (list.length < needAt(sh, key)) {
+        while (list.length < needDay(sh, key)) {
           const c = pick(act.filter(p => p.role !== 'estudiante' && !list.includes(p) && !used.has(p.id)));
           if (!c) break;
           list.push(c);
