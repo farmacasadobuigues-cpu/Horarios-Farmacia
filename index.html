@@ -785,6 +785,20 @@ tr.past td { opacity: 0.6; }
     Object.keys(S.schedule).forEach(k => { if (k >= '2026-12-26') delete S.schedule[k]; });
     S.version = 25;
   }
+  if (S.version < 26) {
+    // Diciembre de 2026 como en el Excel: Anastasia de tarde las dos semanas;
+    // Lorena de vacaciones del 21 al 25 (trabaja el sábado 26) y de mañana la semana del 28.
+    S.weekPlan = S.weekPlan || {};
+    S.weekPlan['2026-12-21'] = Object.assign({}, S.weekPlan['2026-12-21'], { s4: 'T', s6: 'V' });
+    S.weekPlan['2026-12-28'] = Object.assign({}, S.weekPlan['2026-12-28'], { s4: 'T', s6: 'M' });
+    S.vacations = (S.vacations || []).filter(v => v.id !== 'v-lorena-2026-12');
+    S.vacations.push({ id: 'v-lorena-2026-12', staffId: 's6', from: '2026-12-21', to: '2026-12-25' });
+    // Esa semana quedan 2 de mañana y 2 de tarde.
+    S.settings.minFrom = [{ from: '2026-12-21', M: 2, T: 2 }, { from: '2026-12-28', M: 3, T: 2 }]
+      .concat((S.settings.minFrom || []).filter(r => r.from > '2026-12-28'));
+    Object.keys(S.schedule).forEach(k => { if (k >= '2026-12-21' && k <= '2027-01-03' && parse(k).getDay() !== 6) delete S.schedule[k]; });
+    S.version = 26;
+  }
   }
   migrate();
   function save() {
@@ -1111,7 +1125,7 @@ tr.past td { opacity: 0.6; }
         changed++;
         continue;
       }
-      const act = actAll.filter(p => startedBy(p, key) && effPref(p, monday) !== 'X');   // X: fuera esa semana
+      const act = actAll.filter(p => startedBy(p, key) && !['X', 'V'].includes(effPref(p, monday)));   // X: fuera esa semana; V: solo entre semana
       const day = { M: [], T: [] };
       const used = new Set();
       SHIFTS.forEach(sh => {
