@@ -812,6 +812,16 @@ tr.past td { opacity: 0.6; }
     Object.keys(S.schedule).forEach(k => { if (k >= '2027-01-01') delete S.schedule[k]; });
     S.version = 28;
   }
+  if (S.version < 29) {
+    // Sandra empieza el 1 de febrero de 2027. En enero: 3 de mañana y 2 de tarde
+    // (la semana del 4, con Ramiro de vacaciones, quedan 2 y 2).
+    const sa = S.staff.find(p => p.id === 's7'); if (sa) sa.since = '2027-02-01';
+    S.settings.minFrom = (S.settings.minFrom || []).filter(r => r.from < '2027-01-04' || r.from > '2027-02-01')
+      .concat([{ from: '2027-01-04', M: 2, T: 2 }, { from: '2027-01-11', M: 3, T: 2 }, { from: '2027-02-01', M: 3, T: 3 }])
+      .sort((a, b) => a.from < b.from ? -1 : 1);
+    Object.keys(S.schedule).forEach(k => { if (k >= '2027-01-04' && k <= '2027-01-31' && parse(k).getDay() !== 6) delete S.schedule[k]; });
+    S.version = 29;
+  }
   }
   migrate();
   function save() {
