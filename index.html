@@ -774,6 +774,17 @@ tr.past td { opacity: 0.6; }
     Object.keys(S.schedule).forEach(k => { if (k >= wk && k <= '2027-01-17') delete S.schedule[k]; });
     S.version = 24;
   }
+  if (S.version < 25) {
+    // Anastasia no hace sábados hasta junio de 2027; desde junio, rotación habitual.
+    const an = S.staff.find(p => p.id === 's4');
+    if (an) an.satOff = [{ from: '2026-12-21', to: '2027-05-31' }];
+    // Lunes (hasta agosto): Anastasia de mañana; una de Aizane, Lorena o Sandra (por turnos) pasa a la tarde ese día.
+    S.settings.monSwap = { staffId: 's4', shift: 'M', from: '2027-01-04', to: '2027-09-05', pool: ['s5', 's6', 's7'] };
+    // Las vacaciones de Ramiro (semana X) le sacan de la rotación de ese sábado; ya no hace falta el cambio fijo con Lucía.
+    delete S.satSwap;
+    Object.keys(S.schedule).forEach(k => { if (k >= '2026-12-26') delete S.schedule[k]; });
+    S.version = 25;
+  }
   }
   migrate();
   function save() {
@@ -818,6 +829,22 @@ tr.past td { opacity: 0.6; }
     if (p.shift === 'WT') return even ? 'T' : 'M';
     return p.shift === 'T' ? 'T' : 'M';
   };
+  // Turno de un día concreto: el de la semana, salvo el cambio de los lunes.
+  function dayPref(p, monday, key) {
+    const ms = S.settings.monSwap;
+    if (ms && parse(key).getDay() === 1 && key >= ms.from && key <= ms.to) {
+      if (p.id === ms.staffId) return ms.shift;
+      const other = ms.shift === 'M' ? 'T' : 'M';
+      const cands = ms.pool.filter(id => byId(id) && effPref(byId(id), monday) === ms.shift);
+      if (cands.length) {
+        const w = Math.round((monday - parse(ms.from)) / (7 * 864e5));
+        const want = ms.pool[(w + 1) % ms.pool.length];
+        const mover = cands.includes(want) ? want : cands[w % cands.length];
+        if (p.id === mover) return other;
+      }
+    }
+    return effPref(p, monday);
+  }
   // Código de alternancia que hace mañana (o tarde) en la semana actual.
   function altCode(sh) { const even = weekIndex(mondayOf(new Date())) % 2 === 0; return (sh === 'M') === even ? 'WM' : 'WT'; }
   const prefLabel = code => code === 'WM' || code === 'WT'
@@ -876,17 +903,23 @@ tr.past td { opacity: 0.6; }
   function satRotation(monday) {
     if (S.settings.sat.mode === 'tarde') return satAfternoon(monday);
     const all = activeStaff().filter(p => p.role !== 'estudiante');
-    const count = {}, last = {};
+    const count = {}, last = {}, away = {};
     const steps = Math.max(0, Math.round((monday - SAT_ANCHOR) / (7 * 864e5)));
     let pickNow = [];
     for (let w = 0; w <= steps; w++) {
       // Un sábado festivo cuenta en la rotación igual: a quienes les tocaba, libran ese día.
       const satD = addDays(SAT_ANCHOR, w * 7 + 5), satK = ymd(satD);
-      const team = all.filter(p => startedBy(p, satK) && (!p.satFrom || p.satFrom <= satK));
+      const mon = addDays(SAT_ANCHOR, w * 7);
+      const team = all.filter(p => startedBy(p, satK) && (!p.satFrom || p.satFrom <= satK) &&
+        !(p.satOff || []).some(r => r.from <= satK && satK <= r.to) && effPref(p, mon) !== 'X');
+      // Quien vuelve tras una temporada sin sábados entra al nivel del que menos lleva (no recupera los que no hizo).
+      team.forEach(p => { if (count[p.id] !== undefined && away[p.id]) { const others = team.filter(x => x !== p && count[x.id] !== undefined).map(x => count[x.id]); if (others.length) count[p.id] = Math.max(count[p.id], Math.min(...others)); } });
+      all.forEach(p => { away[p.id] = !team.includes(p); });
       // Quien se incorpora empieza con los mismos sábados que el que menos lleva.
       team.forEach(p => { if (count[p.id] === undefined) { const others = team.filter(x => count[x.id] !== undefined).map(x => count[x.id]); count[p.id] = others.length ? Math.min(...others) : 0; last[p.id] = w - 1; } });
       const n = Math.min(satMin(satD), team.length);
-      const leadsNeeded = satFull(satD) ? 2 : 1;
+      const lo = S.settings.sat.leadOptionalFrom;
+      const leadsNeeded = satFull(satD) ? 2 : (lo && satK >= lo ? 0 : 1);
       const chosen = [];
       for (let k = 0; k < n; k++) {
         let pool = team.filter(p => !chosen.includes(p));
@@ -1083,7 +1116,7 @@ tr.past td { opacity: 0.6; }
       const used = new Set();
       SHIFTS.forEach(sh => {
         const score = p => {
-          const pref = effPref(p, monday);
+          const pref = dayPref(p, monday, key);
           return (pref === sh ? 0 : 2000) + (used.has(p.id) ? 10000 : 0) + (hours[p.id] || 0);
         };
         const pick = pool => pool.slice().sort((a, b) => score(a) - score(b) || ROLES[a.role].order - ROLES[b.role].order)[0];
