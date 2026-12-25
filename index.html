@@ -313,6 +313,18 @@ table.year th.cm { color: var(--m); } table.year th.ct { color: var(--t); }
 .mtag.vac { background: var(--r-aux-soft); color: var(--r-aux); }
 .vacline { margin: 0 12px 10px; padding: 7px 12px; border-radius: 6px; background: var(--r-aux-soft); color: var(--r-aux); font-size: 0.88rem; font-weight: 600; }
 .yvac { color: var(--r-aux); font-size: 0.8rem; font-weight: 600; }
+.chnotice { background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius); padding: 14px 18px; }
+.chhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--warn); font-size: 1.05rem; }
+.chsub { margin: 4px 0 0; font-size: 0.9rem; color: var(--fg); }
+.chlist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.chlist li { line-height: 1.35; }
+.chlist strong { display: inline-block; min-width: 68px; }
+.chold { color: var(--muted); text-decoration: line-through; }
+.chnew { font-weight: 700; }
+.chtag { display: inline-block; margin-top: 4px; font-size: 0.75rem; font-weight: 700; color: var(--warn); background: var(--warn-soft); padding: 1px 8px; border-radius: 4px; }
+.miday.changed { background: var(--warn-soft); }
+.banner.chban { background: var(--warn-soft); color: var(--fg); border: 1px solid var(--warn); margin-bottom: 14px; }
+.tabdot { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 0.72rem; font-weight: 700; vertical-align: 1px; }
 .mivacteam { color: var(--r-aux); font-size: 0.82rem; font-weight: 600; margin-top: 2px; }
 .mtag.guard { background: var(--r-tit-soft); color: var(--r-tit); }
 @media (max-width: 760px) {
@@ -1613,6 +1625,30 @@ tr.past td { opacity: 0.6; }
     generateWeek(m);
   }
 
+  // ---------- Avisos de cambios en «Mi horario» ----------
+  // Cada móvil recuerda cómo era el horario de la persona la última vez que lo vio. Si al entrar ha cambiado
+  // algún día (turno, horas o guardia), se avisa y se marca hasta que pulsa «Entendido».
+  const SEEN_DAYS = 120;
+  const seenKey = id => KEY + ':visto:' + id;
+  function myLabel(id, key) {
+    const x = myDay(id, key);
+    return x.text + (x.range ? ' ' + x.range : '') + ((x.guards || []).length ? ' · ' + x.guards.map(guardLabel).join(', ') : '');
+  }
+  function saveSeen(id, snap) { try { localStorage.setItem(seenKey(id), JSON.stringify(snap)); } catch (e) {} }
+  function myChanges(p) {
+    let old;
+    try { old = JSON.parse(localStorage.getItem(seenKey(p.id)) || 'null'); } catch (e) { return null; }
+    const from = new Date();
+    for (let w = 0; w <= Math.ceil(SEEN_DAYS / 7) + 1; w++) { const m = addDays(mondayOf(from), w * 7); if (!weekHasData(m)) generateWeek(m); }
+    const days = {};
+    for (let i = 0; i < SEEN_DAYS; i++) { const k = ymd(addDays(from, i)); days[k] = myLabel(p.id, k); }
+    const snap = { until: ymd(addDays(from, SEEN_DAYS - 1)), days };
+    const list = old && old.days ? Object.keys(days).filter(k => k <= old.until && k in old.days && old.days[k] !== days[k])
+      .map(k => ({ key: k, before: old.days[k], now: days[k] })) : [];
+    if (!list.length) saveSeen(p.id, snap);   // la primera vez solo se guarda; sin cambios, se pone al día
+    return { id: p.id, list, snap };
+  }
+
   // ---------- Render: mi horario ----------
   function myDay(id, key) {
     const d = parse(key);
@@ -1645,6 +1681,12 @@ tr.past td { opacity: 0.6; }
     const days = [];
     for (let i = 0; i < 14; i++) { const d = addDays(today, i); days.push({ d, key: ymd(d), info: myDay(p.id, ymd(d)) }); }
     const t = days[0].info;
+    const ch = ui.changes && ui.changes.id === p.id ? ui.changes.list : [];
+    const chMap = {}; ch.forEach(c => { chMap[c.key] = c; });
+    const notice = ch.length ? '<section class="chnotice" role="status"><div class="chhead"><strong>🔔 Ha habido cambios en tu horario</strong><button class="btn primary sm" data-act="seen-ok">Entendido</button></div>' +
+      '<p class="chsub">Estos son los cambios. Pulsa «Entendido» cuando los hayas leído.</p>' +
+      '<ul class="chlist">' + ch.slice(0, 10).map(c => '<li><strong>' + DAYS[parse(c.key).getDay()].slice(0, 3) + ' ' + shortDate(parse(c.key)) + '</strong> <span class="chold">' + esc(c.before) + '</span> → <span class="chnew">' + esc(c.now) + '</span></li>').join('') + '</ul>' +
+      (ch.length > 10 ? '<p class="note">Y ' + (ch.length - 10) + ' días más.</p>' : '') + '</section>' : '';
     const matesHtml = list => list.map(m => '<span class="yp">' + avatar(m) + esc(m.name.split(' ')[0]) + '</span>').join('');
     const guardTxt = gs => gs.map(g => '<div class="miguard">' + guardLabel(g) + ' · ' + guardRange(g) + '</div>').join('');
     const hero = '<section class="mihero">' +
@@ -1656,9 +1698,10 @@ tr.past td { opacity: 0.6; }
     // horas de esta semana y la siguiente
     const weekHours = m => { let h = 0; for (let i = 0; i < 7; i++) { const k = ymd(addDays(m, i)); const x = myDay(p.id, k); if (x.hours) h += x.hours; } return h; };
     const m0 = mondayOf(today), m1 = addDays(m0, 7);
-    const list = days.map(({ d, key, info }) => '<li class="miday k-' + info.kind + (key === todayKey() ? ' now' : '') + '">' +
+    const list = days.map(({ d, key, info }) => '<li class="miday k-' + info.kind + (key === todayKey() ? ' now' : '') + (chMap[key] ? ' changed' : '') + '">' +
       '<div class="midate"><strong>' + DAYS[d.getDay()].slice(0, 3) + '</strong><span>' + d.getDate() + ' ' + MONTHS[d.getMonth()] + '</span></div>' +
       '<div class="miwhat"><div class="mishift">' + esc(info.text) + (info.range ? ' <span>' + info.range + '</span>' : '') + '</div>' +
+        (chMap[key] ? '<div class="chtag" title="Antes: ' + esc(chMap[key].before) + '">Cambiado · antes ' + esc(chMap[key].before) + '</div>' : '') +
         guardTxt(info.guards) + (info.kind !== 'fest' && info.kind !== 'off' && vacNames(key, p.id).length ? '<div class="mivacteam">🌴 De vacaciones: ' + vacNames(key, p.id).join(', ') + '</div>' : '') + '</div>' +
       '<div class="mimates">' + (info.mates ? matesHtml(info.mates) : '') + '</div></li>').join('');
     // próximos sábados
@@ -1673,7 +1716,7 @@ tr.past td { opacity: 0.6; }
     const y = today.getFullYear();
     const vacBox = yy => { const sm = vacSummary(p.id, yy); return '<div class="mivac"><span class="miyear">' + yy + '</span><strong>' + sm.left + '</strong><span>días pendientes</span><small>' + sm.taken + ' disfrutados · ' + sm.planned + ' con fecha</small></div>'; };
     const nextVac = (S.vacations || []).filter(v => v.staffId === p.id && v.to >= todayKey()).sort((a, b) => a.from.localeCompare(b.from)).slice(0, 3);
-    return '<div class="stack">' + hero +
+    return '<div class="stack">' + notice + hero +
       '<div class="cols">' +
         '<section class="panel"><div class="panel-h"><h2>Mis próximos 14 días</h2><span class="muted" style="font-size:.9rem">Esta semana ' + fmtH(weekHours(m0)) + ' · la que viene ' + fmtH(weekHours(m1)) + '</span></div><ul class="milist">' + list + '</ul></section>' +
         '<div class="stack">' +
@@ -1864,7 +1907,12 @@ tr.past td { opacity: 0.6; }
       : '';
     // Lo que se calcula al pintar (semanas nuevas) no cuenta como cambio de la propietaria.
     const ue = ui.userEdit; ui.userEdit = false;
-    const body = (views[ui.tab] || renderCuadrante)();
+    const meP = role !== 'owner' && ui.me && byId(ui.me) && byId(ui.me).active ? byId(ui.me) : null;
+    ui.changes = meP ? myChanges(meP) : null;
+    const nCh = ui.changes ? ui.changes.list.length : 0;
+    document.getElementById('tab-mi').innerHTML = 'Mi horario' + (nCh ? '<span class="tabdot" aria-label="' + nCh + ' cambios">' + nCh + '</span>' : '');
+    const chBan = nCh && ui.tab !== 'mi' ? '<div class="banner chban"><span>🔔 <strong>Ha habido cambios en tu horario</strong> (' + nCh + (nCh === 1 ? ' día' : ' días') + ').</span><button class="btn sm" data-act="go-mi">Ver cambios</button></div>' : '';
+    const body = chBan + (views[ui.tab] || renderCuadrante)();
     ui.userEdit = ue;
     document.getElementById('main').innerHTML = pubBar + body + (WEB ? ownerFooter() : '');
     if (!sync.canEdit) applyReadOnly();
@@ -2034,7 +2082,7 @@ tr.past td { opacity: 0.6; }
   }
 
   // Quien solo consulta ve el cuadrante sin controles de edición.
-  const VIEW_ACTS = ['prev', 'next', 'thisweek', 'goto-week', 'year-prev', 'year-next', 'me-pick', 'me-change', 'owner-login', 'owner-cancel', 'logout', 'month-prev', 'month-next', 'month-now', 'goto-day'];
+  const VIEW_ACTS = ['seen-ok', 'go-mi', 'prev', 'next', 'thisweek', 'goto-week', 'year-prev', 'year-next', 'me-pick', 'me-change', 'owner-login', 'owner-cancel', 'logout', 'month-prev', 'month-next', 'month-now', 'goto-day'];
   function applyReadOnly() {
     const m = document.getElementById('main');
     const alta = m.querySelector('#alta-form'); if (alta && alta.closest('.panel')) alta.closest('.panel').remove();
@@ -2113,6 +2161,8 @@ tr.past td { opacity: 0.6; }
         ui.vacPending = null; save(); toast('Vacaciones aprobadas aunque coinciden con otra persona.'); break;
       }
       case 'vac-cancel': ui.vacPending = null; break;
+      case 'seen-ok': if (ui.changes) saveSeen(ui.changes.id, ui.changes.snap); toast('Perfecto, ya está visto.'); break;
+      case 'go-mi': ui.tab = 'mi'; try { localStorage.setItem(KEY + ':tab', 'mi'); } catch (err) {} window.scrollTo(0, 0); break;
       case 'me-pick': ui.me = id; try { localStorage.setItem(KEY + ':me', id); } catch (err) {} break;
       case 'me-change': ui.me = null; try { localStorage.removeItem(KEY + ':me'); } catch (err) {} break;
       case 'g-del': S.guards = (S.guards || []).filter(g => g.id !== id); save(); toast('Guardia eliminada.'); break;
