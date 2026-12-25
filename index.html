@@ -315,7 +315,8 @@ table.year th.cm { color: var(--m); } table.year th.ct { color: var(--t); }
 .yvac { color: var(--r-aux); font-size: 0.8rem; font-weight: 600; }
 .chnotice { background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius); padding: 14px 18px; }
 .chhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; color: var(--warn); font-size: 1.05rem; }
-.chlist { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.chsub { margin: 4px 0 0; font-size: 0.9rem; color: var(--fg); }
+.chlist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .chlist li { line-height: 1.35; }
 .chlist strong { display: inline-block; min-width: 68px; }
 .chold { color: var(--muted); text-decoration: line-through; }
@@ -1682,7 +1683,8 @@ tr.past td { opacity: 0.6; }
     const t = days[0].info;
     const ch = ui.changes && ui.changes.id === p.id ? ui.changes.list : [];
     const chMap = {}; ch.forEach(c => { chMap[c.key] = c; });
-    const notice = ch.length ? '<section class="chnotice" role="status"><div class="chhead"><strong>🔔 Ha cambiado tu horario</strong><button class="btn primary sm" data-act="seen-ok">Entendido</button></div>' +
+    const notice = ch.length ? '<section class="chnotice" role="status"><div class="chhead"><strong>🔔 Ha habido cambios en tu horario</strong><button class="btn primary sm" data-act="seen-ok">Entendido</button></div>' +
+      '<p class="chsub">Estos son los cambios. Pulsa «Entendido» cuando los hayas leído.</p>' +
       '<ul class="chlist">' + ch.slice(0, 10).map(c => '<li><strong>' + DAYS[parse(c.key).getDay()].slice(0, 3) + ' ' + shortDate(parse(c.key)) + '</strong> <span class="chold">' + esc(c.before) + '</span> → <span class="chnew">' + esc(c.now) + '</span></li>').join('') + '</ul>' +
       (ch.length > 10 ? '<p class="note">Y ' + (ch.length - 10) + ' días más.</p>' : '') + '</section>' : '';
     const matesHtml = list => list.map(m => '<span class="yp">' + avatar(m) + esc(m.name.split(' ')[0]) + '</span>').join('');
@@ -1909,7 +1911,7 @@ tr.past td { opacity: 0.6; }
     ui.changes = meP ? myChanges(meP) : null;
     const nCh = ui.changes ? ui.changes.list.length : 0;
     document.getElementById('tab-mi').innerHTML = 'Mi horario' + (nCh ? '<span class="tabdot" aria-label="' + nCh + ' cambios">' + nCh + '</span>' : '');
-    const chBan = nCh && ui.tab !== 'mi' ? '<div class="banner chban"><span>🔔 <strong>Ha cambiado tu horario</strong> (' + nCh + (nCh === 1 ? ' día' : ' días') + ').</span><button class="btn sm" data-act="go-mi">Ver cambios</button></div>' : '';
+    const chBan = nCh && ui.tab !== 'mi' ? '<div class="banner chban"><span>🔔 <strong>Ha habido cambios en tu horario</strong> (' + nCh + (nCh === 1 ? ' día' : ' días') + ').</span><button class="btn sm" data-act="go-mi">Ver cambios</button></div>' : '';
     const body = chBan + (views[ui.tab] || renderCuadrante)();
     ui.userEdit = ue;
     document.getElementById('main').innerHTML = pubBar + body + (WEB ? ownerFooter() : '');
